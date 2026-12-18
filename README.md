@@ -72,13 +72,14 @@ an internet connection.
 2. Use either entry method:
    - **Search one DOI:** paste a DOI or full `https://doi.org/...` URL and press
      **Enter** (or **Search DOI**). Review the dropdown result, which shows a bold
-     title plus authors, journal, year and DOI, then click **Add paper**. Repeat as needed.
+     title plus authors, publication source, year and DOI, then click **Add paper**.
+     Repeat as needed.
    - **Paste DOI list:** paste one DOI or DOI URL per line and click **Check and
      add DOI list**. Correct any listed errors and check again. A list is added
      only when all its entries validate; repeated DOIs are included once.
 3. Review **Selected papers** and remove any unwanted entries. The overview shows
-   journal names, number of papers and year range. A warning appears when papers
-   come from multiple journals; you can still create that project.
+   publication sources, number of papers and year range. A warning appears when
+   papers come from multiple sources.
 4. Choose the projects parent using **Browse…**, enter an optional project folder name, then click
    **Create project**.
 
@@ -86,14 +87,15 @@ Lookup preloads the available metadata for exports, including authors and
 abstracts. Successful checks are reused when you retry a list or search the same
 DOI. Creation uses those preloaded records without fetching them again. Keep the
 notebook kernel running until creation; restarting it clears the selection and
-lookup cache. DOIs must resolve to journal articles in Crossref.
+lookup cache. Crossref DOIs for journal articles and reports, including working
+papers registered as reports, are supported.
 
-Manual projects retain the checked scientific articles in selection order; they
-are not random samples. Editorials, front/back matter, corrections and similar
-non-scientific items are rejected during DOI checks. Random selection excludes
-the same material and records the exclusions in its selection report. Their selected-paper exports use
-`_selected<N>` names in `output/`. In **Clean and categorize papers**, select the
-project folder to load these papers in **Categorize full paper**.
+Manual projects retain the checked papers in selection order. DOI checks reject
+editorials, front and back matter, corrections and similar non-scientific items.
+Random selection excludes the same material and records the exclusions in its
+selection report. Manual projects save selected papers to `_selected<N>` exports
+in `output/`. In **Clean and categorize papers**, select the project folder to
+load these papers in **Categorize full paper**.
 
 ## Choose folders and files
 

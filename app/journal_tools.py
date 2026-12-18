@@ -31,7 +31,7 @@ from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
 # Increment with the required version in the project notebook when its backend API changes.
-PROJECT_NOTEBOOK_API_VERSION = 3
+PROJECT_NOTEBOOK_API_VERSION = 4
 
 FIELDS = (
     "bibtex_key", "doi", "title", "authors", "journal", "year", "volume",
@@ -39,6 +39,7 @@ FIELDS = (
     "date_precision", "published_online", "published_print", "issn",
     "publisher", "url", "abstract",
 )
+BIBTEX_ENTRY_KEY = re.compile(r"^@(?:article|techreport)\{([^,]+),$", re.MULTILINE)
 
 
 class PlainText(HTMLParser):
@@ -258,15 +259,22 @@ def bibtex_escape(value):
     return "".join(replacements.get(char, char) for char in str(value))
 
 
-def render_bibtex(rows):
+def render_bibtex(rows, raw_records=()):
+    report_dois = {normalize_doi(item["DOI"]) for item in raw_records if item.get("type") == "report"}
     entries = []
     mapping = {"bibtex_key": None, "authors": "author", "issue": "number",
                "article_number": "eid"}
+    report_mapping = {**mapping, "journal": "note", "publisher": "institution"}
     for row in rows:
-        lines = [f"@article{{{row['bibtex_key']},"]
+        is_report = row["doi"] in report_dois
+        entry_type = "techreport" if is_report else "article"
+        fields = report_mapping if is_report else mapping
+        lines = [f"@{entry_type}{{{row['bibtex_key']},"]
         for source in FIELDS:
-            field = mapping.get(source, source)
+            field = fields.get(source, source)
             value = row[source]
+            if is_report and source == "journal" and value == row["publisher"]:
+                continue
             if field is None or value == "":
                 continue
             if field in {"doi", "url"}:
@@ -296,11 +304,11 @@ def export(rows, output_dir, stem, report, raw_records):
     writer = csv.DictWriter(csv_buffer, fieldnames=FIELDS)
     writer.writeheader()
     writer.writerows(rows)
-    csv_text, bib_text = csv_buffer.getvalue(), render_bibtex(rows)
+    csv_text, bib_text = csv_buffer.getvalue(), render_bibtex(rows, raw_records)
     # Check the actual serialized exports, including order and uniqueness.
     csv_rows = list(csv.DictReader(io.StringIO(csv_text)))
     bib_ids = re.findall(r"^  doi = \{([^\n]+)\},$", bib_text, re.MULTILINE)
-    bib_keys = re.findall(r"^@article\{([^,]+),$", bib_text, re.MULTILINE)
+    bib_keys = BIBTEX_ENTRY_KEY.findall(bib_text)
     if [row["doi"] for row in csv_rows] != bib_ids or [row["bibtex_key"] for row in csv_rows] != bib_keys:
         raise ValueError("CSV/BibTeX identity verification failed; no exports written.")
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -451,15 +459,15 @@ def sample_rows(rows, count, seed=None, include_notices=False):
     return selected, report
 
 
-def write_selection(rows, output_dir, stem, report):
+def write_selection(rows, output_dir, stem, report, *, raw_records=()):
     buffer = io.StringIO(newline="")
     writer = csv.DictWriter(buffer, fieldnames=FIELDS)
     writer.writeheader()
     writer.writerows(rows)
-    csv_text, bib_text = buffer.getvalue(), render_bibtex(rows)
+    csv_text, bib_text = buffer.getvalue(), render_bibtex(rows, raw_records)
     serialized = list(csv.DictReader(io.StringIO(csv_text)))
     dois = re.findall(r"^  doi = \{([^\n]+)\},$", bib_text, re.MULTILINE)
-    keys = re.findall(r"^@article\{([^,]+),$", bib_text, re.MULTILINE)
+    keys = BIBTEX_ENTRY_KEY.findall(bib_text)
     if ([row["doi"] for row in serialized] != dois
             or [row["bibtex_key"] for row in serialized] != keys):
         raise ValueError("Selection CSV/BibTeX identity verification failed.")
@@ -569,8 +577,10 @@ def _write_project(destination, template, config, rows, selected, selection_repo
     selection_note = (f"Manually selected {len(selected)} papers. No random sampling was applied."
                       if manual else f"Selected {len(selected)} papers from {selection_report['eligible_entry_count']} eligible records "
                       f"({len(rows)} total). Random seed: `{selection_report['seed']}`.")
+    includes_reports = manual and any(item.get("type") == "report" for item in records)
+    project_kind = "paper analysis" if includes_reports else "journal analysis"
     readme = (
-        f"# {config['journal']} journal analysis\n\n"
+        f"# {config['journal']} {project_kind}\n\n"
         f"Date range: **{config['start_date']} through {config['end_date']}**, inclusive. "
         f"Publication basis: **{config['date_basis']}**.\n\n{selection_note}\n\n"
         "- `project.json`: configuration and selection provenance.\n"
@@ -590,16 +600,18 @@ def _write_project(destination, template, config, rows, selected, selection_repo
         "print, published or issued date. Partial dates use the first day for filtering and retain their precision in exports.\n"
     )
     if manual:
-        readme += "\nJournals: " + "; ".join(item["name"] for item in config["journals"]) + ".\n"
+        source_label = "Publication sources" if includes_reports else "Journals"
+        readme += f"\n{source_label}: " + "; ".join(item["name"] for item in config["journals"]) + ".\n"
         if len(config["journals"]) > 1:
-            readme += "Warning: this manual selection contains papers from multiple journals.\n"
+            readme += f"Warning: this manual selection contains papers from multiple {source_label.lower()}.\n"
     # Build in a hidden sibling directory. Failed writes do not leave a partial project.
     with tempfile.TemporaryDirectory(prefix=".journal-analysis-", dir=projects_root) as temporary:
         staging = Path(temporary) / name
         staging.mkdir()
         output = staging / "output"
         export(rows, output, stem, report, records)
-        write_selection(selected, output, sample_stem, dict(selection_report, source_csv=config["full_export"]))
+        write_selection(selected, output, sample_stem, dict(selection_report, source_csv=config["full_export"]),
+                        raw_records=records)
         (staging / "project.json").write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         (staging / "clean_and_count_text.ipynb").write_text(json.dumps(template, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         (staging / "README.md").write_text(readme, encoding="utf-8")
@@ -631,13 +643,17 @@ def normalize_doi(value):
 
 
 def manual_record_row(record):
-    if not isinstance(record, dict) or record.get("type") != "journal-article":
-        raise ValueError("The DOI must identify a journal article in Crossref.")
+    if not isinstance(record, dict) or record.get("type") not in ("journal-article", "report"):
+        raise ValueError("The DOI must identify a journal article or report in Crossref.")
     reason = non_scientific_reason(record)
     if reason:
         raise ValueError("Excluded non-scientific article: " + reason)
     doi = normalize_doi(record.get("DOI", ""))
     journal_name = plain_text(" ".join(record.get("container-title", [])))
+    if record["type"] == "report":
+        journal_name = journal_name or plain_text(record.get("publisher"))
+        if not journal_name:
+            raise ValueError(f"Missing report series or publisher for {doi}.")
     if not journal_name:
         raise ValueError(f"Missing journal name for {doi}; this record cannot be used in a journal project.")
     return _record_row(record, doi, journal_name)
@@ -703,7 +719,7 @@ def check_dois(text, cache=None, email=None):
 
 
 def manual_overview(records):
-    """Summarize explicit choices; retain input order and merge journal ISSN aliases."""
+    """Summarize explicit choices in input order, grouping sources by name or ISSN."""
     rows, unique, seen, journals = [], [], set(), []
     for record in records:
         row = manual_record_row(record)
@@ -736,11 +752,18 @@ def manual_overview(records):
     return {"rows": rows, "records": unique, "journals": journals, "paper_count": len(rows),
             "year_start": min(years) if years else None, "year_end": max(years) if years else None,
             "start_date": min(dates) if dates else None, "end_date": max(dates) if dates else None,
+            "includes_reports": any(item.get("type") == "report" for item in unique),
             "multiple_journals": len(journals) > 1}
 
 
+def _manual_project_label(overview):
+    if not overview["multiple_journals"]:
+        return overview["journals"][0]["name"]
+    return "Multiple publication sources" if overview["includes_reports"] else "Multiple journals"
+
+
 def manual_project_folder_name(overview):
-    label = overview["journals"][0]["name"] if len(overview["journals"]) == 1 else "multiple-journals"
+    label = _manual_project_label(overview)
     created = datetime.now(ZoneInfo("Europe/Zurich")).date()
     return f"{created:%d%m%Y}_journalanalysis_{slugify(label)}_{overview['start_date']}_{overview['end_date']}_manual"
 
@@ -755,7 +778,7 @@ def create_manual_project(records, projects_root, *, project_name=None, template
         raise ValueError("BibTeX key collision; no project created.")
     name = manual_project_folder_name(overview) if project_name is None else project_name
     _, destination, template = _prepare_project(projects_root, name, template_path)
-    label = overview["journals"][0]["name"] if not overview["multiple_journals"] else "Multiple journals"
+    label = _manual_project_label(overview)
     stem = f"{slugify(label)}_{overview['start_date']}_{overview['end_date']}_manual"
     selected_stem = f"{stem}_selected{len(rows)}"
     created = datetime.now(timezone.utc).isoformat()

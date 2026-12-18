@@ -59,6 +59,18 @@ class ManualLookupTests(unittest.TestCase):
                 self.assertRaisesRegex(ValueError,'not found in Crossref'):
             tools.lookup_doi('10.1234/missing')
 
+    def test_report_uses_publisher_when_series_is_missing(self):
+        report = dict(article(), type='report', publisher='Research Institute', **{'container-title': []})
+        row = tools.manual_record_row(report)
+        self.assertEqual(row['journal'], 'Research Institute')
+        bibtex = tools.render_bibtex([row], [report])
+        self.assertIn('institution = {Research Institute}', bibtex)
+        self.assertNotIn('note =', bibtex)
+        with self.assertRaisesRegex(ValueError, 'Missing report series or publisher'):
+            tools.manual_record_row(dict(report, publisher=''))
+        with self.assertRaisesRegex(ValueError, 'Excluded non-scientific article'):
+            tools.manual_record_row(dict(report, title=['Editorial']))
+
     def test_bulk_reports_all_errors_and_retries_only_missing_metadata(self):
         cache={};raws={'10.1234/a':article('10.1234/a'),'10.1234/b':other_article()}
         raws['10.1234/b']['DOI']='10.1234/b'
@@ -222,6 +234,47 @@ class ManualFormTests(unittest.TestCase):
         self.assertTrue(s['create_button'].disabled)
         s['manual_bulk_input'].value=''
         self.assertFalse(s['create_button'].disabled)
+
+    def test_report_is_selectable_and_exports_with_journal_articles(self):
+        s = self.s
+        doi = '10.1787/5k9csfs90fr4-en'
+        series = 'OECD Working Papers on Finance, Insurance and Private Pensions'
+        report = {
+            'DOI': doi, 'type': 'report', 'title': ['Measuring Financial Literacy'],
+            'container-title': [series], 'publisher': 'OECD', 'ISSN': ['2079-7117'],
+            'issued': {'date-parts': [[2012, 3, 26]]},
+        }
+        s['manual_doi_query'].value = 'https://doi.org/' + doi
+        with patch.object(tools, 'get_json', side_effect=[report, article()]) as get:
+            s['manual_search_button'].click()
+            result, add_button = s['manual_result_dropdown'].children[0].children
+            self.assertIn('Measuring Financial Literacy', result.value)
+            self.assertIn('Series / publisher', result.value)
+            add_button.click()
+            s['manual_bulk_input'].value = doi + '\n10.1080/example.1'
+            s['manual_bulk_button'].click()
+            self.assertEqual(get.call_count, 2)
+            overview = s['manual_overview_html'].value
+            self.assertIn(series + ' (1)', overview)
+            self.assertIn('2012–2026', overview)
+            self.assertIn('multiple publication sources', overview)
+            with tempfile.TemporaryDirectory() as temporary:
+                s['root_field'].value = temporary
+                s['folder_field'].value = 'with-report'
+                s['create_button'].click()
+                self.assertEqual(get.call_count, 2)
+                project = s['last_project']['path']
+                config = s['last_project']['config']
+                for key in ('full_export', 'sample_export'):
+                    bibtex = (project / config[key]).with_suffix('.bib').read_text(encoding='utf-8')
+                    self.assertIn('@techreport{', bibtex)
+                    self.assertIn('@article{', bibtex)
+                    self.assertIn('institution = {OECD}', bibtex)
+                    self.assertIn('note = {' + series + '}', bibtex)
+                archive = next((project / 'output').glob('*_crossref.json'))
+                self.assertEqual(json.loads(archive.read_text(encoding='utf-8'))[0], report)
+                context = paper_tools.paper_read_project(project)
+                self.assertEqual([paper['doi'] for paper in context['papers']], [doi, '10.1080/example.1'])
 
     def test_overview_removal_and_creation_without_network(self):
         s=self.s

@@ -93,11 +93,11 @@ lookup, cached-record validation and creation using the same metadata/title
 rules as random projects.
 
 Each lookup fetches the full Crossref `/works/{doi}` record and validates the
-journal-article type, matching DOI, title, journal name and usable publication
-date. Author, abstract and export metadata are available from the same record;
-missing optional fields remain empty. Records without ISSNs can still be used
-when their journal name and other required metadata are present. Crossref-only
-coverage means some valid DOIs cannot be resolved by this tool.
+journal article or report type, matching DOI, title, publication source and
+usable publication date. For reports, the source is the series title or the
+publisher when the series is absent. Author, abstract and export metadata come
+from the same record. Missing optional fields, including ISSNs, remain empty.
+The lookup covers DOIs registered with Crossref.
 
 Successful results are cached for the current kernel session. Bulk checks use
 up to three concurrent requests and report every failed line; cached successes
@@ -106,9 +106,9 @@ added. Editing a nonempty DOI list requires a new check before creation. Clearin
 that input leaves the explicitly selected papers available. A pending single
 search result becomes selected only through **Add paper**.
 
-Before creation, the overview lists journal names with paper counts, total
-papers and bibliography-year range (print year when available). Journal groups
-merge matching names or shared ISSNs. Multiple journals produce a visible
+Before creation, the overview lists publication sources with paper counts, total
+papers and bibliography-year range (print year when available). Source groups
+merge matching names or shared ISSNs. Multiple sources produce a visible
 warning. Date bounds in `project.json` use the earliest-known publication dates
 of the chosen papers; random-mode dates and count do not filter manual choices.
 
@@ -116,14 +116,18 @@ Creation uses only the preloaded records, with no further API request. The same
 transactional publication and CSV/BibTeX identity checks apply to both modes.
 Manual exports use a `_manual` stem, with `_selected<N>.csv`, `.bib` and
 `_selection.json` for the selected list. Both full and selected exports describe
-the chosen papers. Raw Crossref metadata remains archived alongside them.
+the chosen papers. Reports use `@techreport` in BibTeX and record the series or
+publisher in the existing CSV `journal` column. Raw Crossref metadata remains
+archived alongside the exports.
 
-The schema-1 manifest adds `selection_method: "manual"`, journal groups and a
-bibliography-year range. `seed` is null. `sample_export` and `selection_export`
+The schema-1 manifest adds `selection_method: "manual"`, publication source
+groups in `journals` and a bibliography-year range. `seed` is null.
+`sample_export` and `selection_export`
 both reference the selected-paper CSV, preserving compatibility with existing
 categorization notebooks. Reports and the project README identify the selection
-as manual, retain the multi-journal warning, and do not claim complete journal
-coverage or a random draw. The project still creates no PDF or analysis folders.
+as manual and retain the multiple-source warning. Creation makes the metadata
+exports and categorization notebook. PDF storage and analysis folders are up to
+the user.
 
 ## Text cleanup and counting
 

@@ -175,7 +175,7 @@ On Windows you can also pass `--classic` to the compiled launcher from a termina
 | A section preview remains open | Click its **Hide text** button, or toggle the section's text button. If using an old notebook session, save JSON and restart the kernel with the updated notebook. |
 | Reading a long report or outline | Project summary tables and the heading-outline card expand to show their contents. Use normal notebook page scrolling. The individual-paper category grid retains its cell scrollbars. |
 | DOI lookup stays on “Looking up…” after updating the tools | Save completed work, then reload the web app. Startup refreshes an outdated imported backend. Lookup errors release both search buttons so you can retry. |
-| A DOI lookup fails | Use a bare DOI or doi.org URL. The DOI must be a journal article registered with Crossref and have title, journal and publication-date metadata. Publisher webpages are not DOI URLs. |
+| A DOI lookup fails | Use a bare DOI or doi.org URL. Crossref must list it as a journal article or report with a title, publication source and publication date. |
 | The manual Create button is disabled | Add at least one checked paper. Correct and recheck any nonempty bulk list, or clear that input to proceed with the existing selection. |
 | Manual DOI selection disappears | Restarting or rerunning the notebook clears the in-memory selection/cache. Keep the kernel running until creation; completed projects retain their archived metadata. |
 | The copy button cannot access the clipboard | Select the displayed count and copy it manually. The notebook must run on your own computer to use its clipboard. |
